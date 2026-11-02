@@ -227,6 +227,7 @@ if(BL2)
             ${CMAKE_CURRENT_SOURCE_DIR}/../common/startup_bl2.c
             ${CMAKE_CURRENT_SOURCE_DIR}/cmsis_core/system_core_init.c
             ${CMAKE_CURRENT_SOURCE_DIR}/../common/ameba_otp.c
+            ${CMAKE_CURRENT_SOURCE_DIR}/../common/ameba_irq.c
             ${AUTO_GEN_SECURE_PUB_C}
             ${AUTO_GEN_NONSECURE_PUB_C}
 
