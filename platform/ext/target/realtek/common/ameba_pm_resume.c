@@ -60,9 +60,9 @@ static struct {
 	uint32_t basepri;
 	uint32_t primask;
 
-#if defined(SOC_AMEBAG2)
+#if defined(SOC_AMEBAG2) || defined(SOC_RTL8720F)
 	/*
-	 * AmebaG2 takes its secure exceptions through the ROM's vector table, whose
+	 * AmebaG2 / RTL8720F take secure exceptions through the ROM's vector table, whose
 	 * entries are trampolines into handlers registered with these setters. The
 	 * registration lives in the ROM's own RAM, which the power-gate clears, and it
 	 * is not reachable through VTOR.
@@ -122,7 +122,7 @@ void ameba_pm_core_backup(void)
 		ameba_pm_core.nvic_ipr[i] = nvic->IPR[i];
 	}
 
-#if defined(SOC_AMEBAG2)
+#if defined(SOC_AMEBAG2) || defined(SOC_RTL8720F)
 	ameba_pm_core.svcall_handler = (void (*)(void))SVCall_irqfunc_get();
 	ameba_pm_core.pendsv_handler = (void (*)(void))PendSV_irqfunc_get();
 #endif
@@ -232,7 +232,7 @@ void ameba_pm_core_refill(void)
 		nvic->ISER[i] = ameba_pm_core.nvic_iser[i];
 	}
 
-#if defined(SOC_AMEBAG2)
+#if defined(SOC_AMEBAG2) || defined(SOC_RTL8720F)
 	SVCall_irqfunc_set(ameba_pm_core.svcall_handler);
 	PendSV_irqfunc_set(ameba_pm_core.pendsv_handler);
 #endif

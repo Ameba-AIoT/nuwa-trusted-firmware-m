@@ -9,10 +9,10 @@
 
 /*
  * Whether this build carries the secure world across a power-gate instead of
- * rebuilding it. Both SoCs are re-entered through the bootloader's
+ * rebuilding it. All three SoCs are re-entered through the bootloader's
  * BOOT_WakeFromPG(), whether they execute in place or from RAM.
  */
-#if defined(SOC_AMEBADPLUS) || defined(SOC_AMEBAG2)
+#if defined(SOC_AMEBADPLUS) || defined(SOC_AMEBAG2) || defined(SOC_RTL8720F)
 #define AMEBA_PM_CORE_RESUME 1
 #endif
 

@@ -26,8 +26,10 @@
 #include "load/asset_defs.h"
 #include "load/spm_load_api.h"
 
-/* It can be retrieved from the MPU_TYPE register. */
+/* It can be retrieved from the MPU_TYPE register. Platforms may override it. */
+#ifndef MPU_REGION_NUM
 #define MPU_REGION_NUM                  8
+#endif
 
 #if TFM_ISOLATION_LEVEL == 3
 #define PROT_BOUNDARY_VAL \

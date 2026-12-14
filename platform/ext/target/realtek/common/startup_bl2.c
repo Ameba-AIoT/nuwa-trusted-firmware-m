@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
- * Startup code for Realtek Ameba TF-M BL2 (shared by amebag2 / amebadplus)
+ * Startup code for Realtek Ameba TF-M BL2 (shared by amebag2 / amebadplus / rtl8720f)
  */
 
 #include "boot_prepare.h"
@@ -21,6 +21,8 @@
 #include <ameba_soc.h>		/* RomVectorTable */
 #if defined(SOC_AMEBAG2)
 #include "boot_security_km4tz.h"	/* BOOT_Wake_TZCfg() */
+#elif defined(SOC_RTL8720F)
+#include "boot_security_km55tz.h"	/* BOOT_Wake_TZCfg() */
 #elif defined(SOC_AMEBADPLUS)
 #include "bootloader_km4.h"	/* BOOT_TRNG_ParaSet(), BOOT_RAM_TZCfg() */
 /* Defined in bootloader_km4.c, which declares it in no header. */
@@ -31,7 +33,7 @@ extern void BOOT_SCBConfig_HP(void);
  * Two flavours of secure image, distinguished by the partition layout itself:
  * when S_IMAGE_LOAD_ADDRESS is defined the image is signed with
  * IMAGE_F_RAM_LOAD and BL2 copies it into RAM (AmebaDplus); otherwise it is
- * executed in place from flash (AmebaG2). The difference matters both at cold
+ * executed in place from flash (AmebaG2, RTL8720F). The difference matters both at cold
  * boot and on the power-gate wake path below.
  */
 #if defined(S_IMAGE_LOAD_ADDRESS)
@@ -106,7 +108,7 @@ int32_t boot_platform_post_init(void)
 		memcpy(DerivedKey_Bkup, DerivedKey, sizeof(DerivedKey_Bkup));
 	}
 
-#if defined(SOC_AMEBAG2)
+#if defined(SOC_AMEBAG2) || defined(SOC_RTL8720F)
 	/*
 	 * The secure image reads LSYS_BIT_BOOT_WAKE_FROM_PS_HS to decide whether the
 	 * SRAM state it finds is still its own (cmsis_core/startup_amebag2.c), and a
@@ -114,14 +116,14 @@ int32_t boot_platform_post_init(void)
 	 * its full path rather than BOOT_WakeFromPG(), so the non-secure world starts
 	 * from scratch and the secure image must too. Clear it.
 	 *
-	 * Per SoC, as the wake path is: only the amebagreen2 secure image reads this
-	 * flag so far. Through the non-secure alias, REG_LSYS_BOOT_CFG being marked
+	 * Per SoC, as the wake path is: only the amebagreen2 / rtl8720f secure
+	 * images read this flag so far. Through the non-secure alias, REG_LSYS_BOOT_CFG being marked
 	 * DD_SEC: bpc_cpu0.
 	 */
 	HAL_WRITE32(SYSTEM_CTRL_BASE, REG_LSYS_BOOT_CFG,
 		    HAL_READ32(SYSTEM_CTRL_BASE, REG_LSYS_BOOT_CFG) &
 			    ~LSYS_BIT_BOOT_WAKE_FROM_PS_HS);
-#endif /* SOC_AMEBAG2 */
+#endif /* SOC_AMEBAG2 || SOC_RTL8720F */
 
 	return 0;
 }
@@ -306,7 +308,7 @@ static __attribute__((noreturn)) void boot_enter_secure_image(bool pg_wake)
  */
 void BOOT_WakeFromPG(void)
 {
-#if defined(SOC_AMEBAG2)
+#if defined(SOC_AMEBAG2) || defined(SOC_RTL8720F)
 	FIH_DECLARE(fih_rc, FIH_FAILURE);
 
 	/* Config Non-Security World Registers Firstly in BOOT_WakeFromPG */

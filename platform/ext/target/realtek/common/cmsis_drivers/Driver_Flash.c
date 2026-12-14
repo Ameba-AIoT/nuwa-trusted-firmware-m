@@ -197,6 +197,12 @@ static uint32_t PrevIrqStatus;
 	 IPC_A2N_FLASHPG_REQ) * sizeof(IPC_MSG_STRUCT))
 #define FLASH_IPC_REG_BASE  ((uintptr_t)IPCKM4_DEV_S)                 /* IPC_DATA @ offset 0 */
 #define FLASH_IPC_TX_BIT    BIT(IPC_A2N_FLASHPG_REQ + IPC_TX_CHANNEL_SHIFT)
+#elif defined(SOC_RTL8720F)
+/* RTL8720F: NP is KM55NS, IPC RAM at SRAM_NS_TOP */
+#include "flash_layout.h"	/* SRAM_NS_TOP == __ipc_memory_start__ */
+#define FLASH_IPC_MSG_ADDR  (SRAM_NS_TOP + 0x140UL)  /* IPC shared-memory slot */
+#define FLASH_IPC_REG_BASE  0x50804000UL  /* IPC0_REG_BASE_S        */
+#define FLASH_IPC_TX_BIT    0x00100000UL  /* BIT(20): channel-4 TX  */
 #else /* amebag2 (RTL8721F): NP is KM4NS -- see original derivation above */
 #define FLASH_IPC_MSG_ADDR  0x20004540UL  /* IPC shared-memory slot */
 #define FLASH_IPC_REG_BASE  0x50815000UL  /* IPCAP Secure register  */
