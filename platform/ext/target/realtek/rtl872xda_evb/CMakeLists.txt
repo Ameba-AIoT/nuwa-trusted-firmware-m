@@ -251,6 +251,7 @@ if(BL2)
             ${HAL_REALTEK_SOC_DIR}/fwlib/ram_common/ameba_flash_ram.c
             ${HAL_REALTEK_SOC_DIR}/fwlib/ram_common/ameba_fault_handle.c
             ${HAL_REALTEK_SOC_DIR}/fwlib/ram_km4/ameba_flashclk.c
+            ${HAL_REALTEK_SOC_DIR}/fwlib/ram_km4/ameba_nor_flash.c
             ${HAL_REALTEK_SOC_DIR}/swlib/log.c
 
             ${HAL_REALTEK_USRCFG_DIR}/ameba_bootcfg.c
