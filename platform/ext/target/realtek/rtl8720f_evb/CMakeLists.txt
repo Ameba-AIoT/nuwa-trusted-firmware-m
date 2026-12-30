@@ -161,6 +161,86 @@ endif()
 #========================= Platform BL2 =======================================#
 
 if(BL2)
+    # axf2bin.py derives the SoC from the <soc>_gcc_project directory name;
+    # op_firmware_package.py knows this SoC as "RTL8720F".
+    set(AMEBA_RSIP_GCM_TAG_CHOICES 4 8 16)
+    set(AMEBA_PRJ_DIR ${CMAKE_BINARY_DIR}/RTL8720F_gcc_project)
+    set(AMEBA_MANIFEST ${HAL_REALTEK_PRJ_DIR}/manifest.json5)
+    file(MAKE_DIRECTORY ${AMEBA_PRJ_DIR})
+    configure_file(${AMEBA_MANIFEST} ${AMEBA_PRJ_DIR}/manifest.json5 COPYONLY)
+
+    # RSIP is built in only when the manifest has image2.rsip_enable
+    execute_process(
+        COMMAND ${Python3_EXECUTABLE} ${HAL_REALTEK_PATH}/ameba/scripts/axf2bin.py
+                --post-build-dir ${AMEBA_PRJ_DIR} helper manifest-fmt
+                --output-file ${AMEBA_PRJ_DIR}/manifest_formatted.json
+        WORKING_DIRECTORY ${AMEBA_PRJ_DIR}
+        RESULT_VARIABLE manifest_fmt_rc
+        OUTPUT_QUIET)
+    if(NOT manifest_fmt_rc EQUAL 0)
+        message(FATAL_ERROR "manifest-fmt of ${AMEBA_MANIFEST} failed")
+    endif()
+    file(READ ${AMEBA_PRJ_DIR}/manifest_formatted.json AMEBA_MANIFEST_JSON)
+    string(JSON BOOT_RSIP_SUPPORT GET "${AMEBA_MANIFEST_JSON}" "image2" "rsip_enable")
+    if(BOOT_RSIP_SUPPORT)
+        string(JSON AMEBA_RSIP_IV GET "${AMEBA_MANIFEST_JSON}" "image2" "rsip_iv")
+        if(NOT CONFIG_AMEBA_RSIP_IV_TYPE_IN_TLV OR NOT CONFIG_AMEBA_RSIP_CFG_TYPE_IN_TLV)
+            message(FATAL_ERROR "RSIP needs CONFIG_AMEBA_RSIP_IV_TYPE_IN_TLV and CONFIG_AMEBA_RSIP_CFG_TYPE_IN_TLV")
+        endif()
+        # tfm_s RSIPConfig, as manifest_manager.py: img3 mode in bit[7:6] (the
+        # image3 section, or image1's settings when there is none), GCM tag
+        # length in bit[1:0], the fields of the other images left invalid
+        set(AMEBA_RSIP_SECTION "image3")
+        string(JSON AMEBA_RSIP_MODE ERROR_VARIABLE rsip_mode_err
+               GET "${AMEBA_MANIFEST_JSON}" "image3" "rsip_mode")
+        if(rsip_mode_err)
+            set(AMEBA_RSIP_SECTION "image1")
+            string(JSON AMEBA_RSIP_MODE GET "${AMEBA_MANIFEST_JSON}" "image1" "rsip_mode")
+        endif()
+        if(AMEBA_RSIP_MODE EQUAL 2)
+            string(JSON AMEBA_RSIP_TAG_LEN ERROR_VARIABLE rsip_tag_err
+                   GET "${AMEBA_MANIFEST_JSON}" "${AMEBA_RSIP_SECTION}" "rsip_gcm_tag_len")
+            if(rsip_tag_err OR NOT AMEBA_RSIP_TAG_LEN IN_LIST AMEBA_RSIP_GCM_TAG_CHOICES)
+                message(FATAL_ERROR "rtl8720f RSIP: ${AMEBA_RSIP_SECTION} uses GCM, rsip_gcm_tag_len must be 4, 8 or 16")
+            endif()
+            # manifest RSIPConfig: 0/1/2 = 4/8/16-byte tag
+            math(EXPR AMEBA_RSIP_TAG_FIELD "(${AMEBA_RSIP_TAG_LEN} / 4) >> 1")
+            math(EXPR AMEBA_RSIP_CFG "0x3C | (${AMEBA_RSIP_MODE} << 6) | ${AMEBA_RSIP_TAG_FIELD}"
+                 OUTPUT_FORMAT HEXADECIMAL)
+            set(AMEBA_RSIP_GCM 1)
+        else()
+            math(EXPR AMEBA_RSIP_CFG "0x3F | (${AMEBA_RSIP_MODE} << 6)" OUTPUT_FORMAT HEXADECIMAL)
+            set(AMEBA_RSIP_GCM 0)
+        endif()
+        # all GCM entries share one tag length (boot_otf.c)
+        string(JSON AMEBA_IMG2_MODE ERROR_VARIABLE img2_mode_err
+               GET "${AMEBA_MANIFEST_JSON}" "image2" "rsip_mode")
+        if(AMEBA_RSIP_MODE EQUAL 2 AND NOT img2_mode_err AND AMEBA_IMG2_MODE EQUAL 2)
+            string(JSON AMEBA_IMG2_TAG_LEN GET "${AMEBA_MANIFEST_JSON}" "image2" "rsip_gcm_tag_len")
+            if(NOT AMEBA_IMG2_TAG_LEN EQUAL AMEBA_RSIP_TAG_LEN)
+                message(FATAL_ERROR "rtl8720f RSIP: image2 and image3 need the same rsip_gcm_tag_len")
+            endif()
+        endif()
+        # scripts/rsip_tfm_s.cmake signs tfm_s without these wrapper.py options
+        foreach(opt MCUBOOT_MEASURED_BOOT MCUBOOT_CONFIRM_IMAGE MCUBOOT_ENC_IMAGES)
+            if(${opt})
+                message(FATAL_ERROR "rtl8720f RSIP: ${opt} is not supported by scripts/rsip_tfm_s.cmake")
+            endif()
+        endforeach()
+        message(STATUS "rtl8720f: RSIP enabled by ${AMEBA_MANIFEST}")
+        target_compile_definitions(bl2
+            PRIVATE
+                BOOT_RSIP_SUPPORT
+                CONFIG_AMEBA_RSIP_IV_TYPE_IN_TLV=${CONFIG_AMEBA_RSIP_IV_TYPE_IN_TLV}
+                CONFIG_AMEBA_RSIP_CFG_TYPE_IN_TLV=${CONFIG_AMEBA_RSIP_CFG_TYPE_IN_TLV}
+        )
+        target_sources(bl2
+            PRIVATE
+                # RAM BOOT_ROM_OTFCheck: RSIP mode per image from the manifest
+                ${HAL_REALTEK_SOC_DIR}/loader/mcuboot/boot_otf.c
+        )
+    endif()
+
     target_compile_options(platform_bl2
         PUBLIC
             ${COMPILER_CMSE_FLAG}
@@ -379,11 +459,6 @@ if(BL2)
     if(NOT EXISTS ${BIN_DIR}/ram_1.bin)
         file(TOUCH ${BIN_DIR}/ram_1.bin)
     endif()
-    # axf2bin.py derives the SoC from the <soc>_gcc_project directory name;
-    # op_firmware_package.py knows this SoC as "RTL8720F".
-    set(AMEBA_PRJ_DIR ${CMAKE_BINARY_DIR}/RTL8720F_gcc_project)
-    file(MAKE_DIRECTORY ${AMEBA_PRJ_DIR})
-    file(COPY ${HAL_REALTEK_PRJ_DIR}/manifest.json5 DESTINATION ${AMEBA_PRJ_DIR}/)
     file(COPY ${HAL_REALTEK_PRJ_DIR}/ameba_layout.ld DESTINATION ${AMEBA_PRJ_DIR}/)
     # The ROM of this SoC only honours AP_BOOT_INDEX on an SRAM sub-image
     # (sub-image 0 must be the XIP one at __km4tz_boot_text_start__ - 0x20), and
@@ -445,6 +520,35 @@ if(BL2)
         DEPENDS ${IMAGES_DIR}/${TARGET_SOC}_boot.bin
     )
 
+    if(BOOT_RSIP_SUPPORT)
+        # Replaces images/tfm_s_signed.bin with the encrypted, re-signed tfm_s
+        set(TFM_S_RSIP_COMMAND
+            COMMAND ${CMAKE_COMMAND}
+                -DPYTHON=${Python3_EXECUTABLE}
+                -DAXF2BIN=${HAL_REALTEK_PATH}/ameba/scripts/axf2bin.py
+                -DPRJ_DIR=${AMEBA_PRJ_DIR}
+                -DBIN_DIR=${BIN_DIR}
+                -DIMGTOOL=${MCUBOOT_PATH}/scripts/imgtool.py
+                -DIV_TLV=${CONFIG_AMEBA_RSIP_IV_TYPE_IN_TLV}
+                -DIV=${AMEBA_RSIP_IV}
+                -DCFG_TLV=${CONFIG_AMEBA_RSIP_CFG_TYPE_IN_TLV}
+                -DCFG=${AMEBA_RSIP_CFG}
+                -DGCM_MODE=${AMEBA_RSIP_GCM}
+                -DLAYOUT=$<TARGET_OBJECTS:signing_layout_s>
+                -DKEY=${MCUBOOT_KEY_S}
+                -DVERSION=${MCUBOOT_IMAGE_VERSION_S}
+                -DHEADER_SIZE=${BL2_HEADER_SIZE}
+                -DALIGN=${MCUBOOT_ALIGN_VAL}
+                -DSEC_CNT=${MCUBOOT_SECURITY_COUNTER_S}
+                -DENC_KEYLEN=${MCUBOOT_ENC_KEY_LEN}
+                -DDEPS_NS_MIN_VER=${MCUBOOT_NS_IMAGE_MIN_VER}
+                -DPUBKEY_FORMAT=$<IF:$<BOOL:${MCUBOOT_HW_KEY}>,full,hash>
+                -DEXTRA_ARGS=$<$<STREQUAL:${MCUBOOT_UPGRADE_STRATEGY},OVERWRITE_ONLY>:--overwrite-only>
+                -DOUT=${IMAGES_DIR}/tfm_s_signed.bin
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/scripts/rsip_tfm_s.cmake
+        )
+    endif()
+
     add_custom_command(
         OUTPUT ${BIN_DIR}/tfm_s.asm ${IMAGES_DIR}/tfm_s_signed.bin
         # NOTE: file paths (not just target names) are required as DEPENDS for
@@ -462,6 +566,7 @@ if(BL2)
         COMMAND ${CMAKE_COMMAND} -E copy ${BIN_DIR}/tfm_s.axf ${BIN_DIR}/target_pure_tfm.axf
         COMMAND ${CMAKE_STRIP} ${BIN_DIR}/target_pure_tfm.axf
         COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE_DIR:bl2>/tfm_s_signed.bin ${IMAGES_DIR}/
+        ${TFM_S_RSIP_COMMAND}
         COMMENT "Post process tfm_s target ${CMAKE_BINARY_DIR}"
         # VERBATIM ensures that '$$' in symbol names are passed literally to the command without shell escaping
         VERBATIM

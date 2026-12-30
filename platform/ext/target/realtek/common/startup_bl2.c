@@ -130,7 +130,9 @@ int32_t boot_platform_post_init(void)
 
 int boot_platform_post_load(uint32_t image_id)
 {
-	/*NOTE: image_id with value 0 represents the APP image, 1 is secure image(tfm_s)  */
+	/* image_id 0 is tfm_s, 1 the NS app. Images load in reverse order, so this
+	 * runs last, after MCUboot validated both (boot_prepare() relies on it).
+	 */
 	if (image_id != 0) {
 		return 0;
 	}
@@ -151,7 +153,12 @@ int flash_device_base(uint8_t fd_id, uintptr_t *ret)
 {
 	switch (fd_id) {
 	case FLASH_DEVICE_ID :
+#ifdef BOOT_RSIP_SUPPORT
+		/* Only the logical window is decrypted: do_boot() reads vt there */
+		*ret = S_ROM_ALIAS_BASE;
+#else
 		*ret = FLASH_BASE_PHY_ADDR;
+#endif
 		break;
 	default:
 		RTK_LOGE(NOTAG, "invalid flash ID %d; expected %d",
@@ -355,4 +362,10 @@ void BOOT_WakeFromPG(void)
 	boot_enter_secure_image(true);
 }
 
+#ifdef BOOT_RSIP_SUPPORT
+int boot_platform_pre_load(uint32_t image_id)
+{
+	return boot_rsip_check_upgrade(image_id);
+}
+#endif
 
